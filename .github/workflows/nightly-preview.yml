@@ -30,7 +30,7 @@ jobs:
       actions: read
       pull-requests: write
       issues: write
-    uses: hwinther/reusable-workflows/.github/workflows/nightly-preview-e2e.yml@aadc90a4c71886ade7ae0418d9fdca5a94c4197e # v2.34.0
+    uses: hwinther/reusable-workflows/.github/workflows/nightly-preview-e2e.yml@d638d4cf9d73269c79b9d0187fa9ea0feb0fe30f # v2.41.2
     with:
       app_name: romslig
       # Bypasses Authelia, so the readiness and gone checks need no session.
