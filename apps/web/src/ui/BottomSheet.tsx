@@ -43,7 +43,8 @@ interface Drag {
  * at half or at full height. A tap on the handle moves it a step, a drag moves it freely and lets go
  * at the nearest of the three. It follows the editor too: up when something is selected, down when a
  * drawing tool is picked or a piece is added from the catalog (see snapAfter). While the photo
- * flow is on screen it takes the full height and leaves those reactions out, and it goes down when
+ * flow is on screen it takes the full height (half while the flow shows its furniture in the plan)
+ * and leaves those reactions out, and it goes down when
  * the recognised furniture is added (see snapForPhotoFlow), and it goes to full height when a text
  * area in it gets the focus (see snapOnFocus). Its content scrolls inside it.
  */
@@ -81,7 +82,8 @@ export function BottomSheet({ label, children }: { label: string; children: Reac
     const react = (event: PhotoFlowEvent) => {
       if (event === 'open') beforeRef.current ??= snapRef.current
       const before = beforeRef.current ?? snapRef.current
-      if (event !== 'open') beforeRef.current = null
+      // The flow is over (not when it only moves between its list and the plan)
+      if (event !== 'open' && event !== 'preview') beforeRef.current = null
       setSnap((current) => snapForPhotoFlow(event, current, before))
     }
     const off = onPhotoFlow(react)

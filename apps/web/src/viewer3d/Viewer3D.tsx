@@ -22,7 +22,7 @@ import { useCoarsePointer } from '../device.ts'
 import { isAdditive } from '../editor2d/modifiers.ts'
 import { distanceToFit } from './fitCamera.ts'
 import { floorSurface } from './floorMaterials.ts'
-import { Furniture3D } from './Furniture3D.tsx'
+import { Furniture3D, FurniturePreview3D } from './Furniture3D.tsx'
 import { Installations3D } from './Installations3D.tsx'
 import { Opening3D } from './Openings3D.tsx'
 
@@ -143,6 +143,7 @@ export function Viewer3D() {
         {scenario.furniture.map((f) => (
           <Furniture3D key={f.id} item={f} hasIssues={issues.has(f.id)} selected={isSelected(selection, f.id)} />
         ))}
+        <FurniturePreview3D />
         {scenario.walls.map((w) => (
           <WallMesh
             key={w.id}

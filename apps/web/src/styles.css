@@ -1024,6 +1024,37 @@ select {
 .recognize-actions .row {
   flex-wrap: wrap;
 }
+/* The row under the pointer is the piece that stands out in the plan */
+.recognized li.previewed {
+  background: #ffedd5;
+  border-radius: 6px;
+  box-shadow: 0 0 0 4px #ffedd5;
+}
+/* One recognised piece at a time, short enough for the phone's half-open sheet */
+.review {
+  display: grid;
+  gap: 8px;
+}
+.review p {
+  margin: 0;
+}
+.review-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  font-size: 13px;
+}
+.review-card img {
+  width: 96px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+}
+.review .recognize-actions .row button {
+  flex: 1 1 0;
+}
 .photo-entry {
   display: grid;
   gap: 8px;

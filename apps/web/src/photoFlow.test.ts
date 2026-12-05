@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { endPhotoFlow, holdPhotoFlow, onPhotoFlow, photoFlowOpen, type PhotoFlowEvent } from './photoFlow.ts'
+import {
+  endPhotoFlow,
+  holdPhotoFlow,
+  onPhotoFlow,
+  photoFlowOpen,
+  showPhotoFlowPlan,
+  type PhotoFlowEvent,
+} from './photoFlow.ts'
 
 describe('photoFlow', () => {
   const releases: (() => void)[] = []
@@ -18,6 +25,18 @@ describe('photoFlow', () => {
     release()
     expect(photoFlowOpen()).toBe(false)
     expect(heard).toEqual(['open', 'placed', 'gone'])
+    off()
+  })
+
+  it('says when the flow shows its furniture in the plan, and when it is back', () => {
+    const heard: PhotoFlowEvent[] = []
+    const off = onPhotoFlow((e) => heard.push(e))
+    releases.push(holdPhotoFlow())
+
+    showPhotoFlowPlan(true)
+    showPhotoFlowPlan(false)
+
+    expect(heard).toEqual(['open', 'preview', 'open'])
     off()
   })
 

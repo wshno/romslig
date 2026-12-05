@@ -60,6 +60,11 @@ describe('snapForPhotoFlow', () => {
     expect(snapForPhotoFlow('open', 'half', 'half')).toBe('full')
   })
 
+  it('goes to half while the furniture is shown in the plan, and back to full for the list', () => {
+    expect(snapForPhotoFlow('preview', 'full', 'closed')).toBe('half')
+    expect(snapForPhotoFlow('open', 'half', 'closed')).toBe('full')
+  })
+
   it('goes back to where it was when the flow is closed', () => {
     expect(snapForPhotoFlow('cancel', 'full', 'half')).toBe('half')
     expect(snapForPhotoFlow('cancel', 'full', 'closed')).toBe('closed')

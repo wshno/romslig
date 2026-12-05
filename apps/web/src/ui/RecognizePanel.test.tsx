@@ -2,7 +2,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { emptyScenario, type Project, type RecognizeResult, type RecognizedItem, type Room } from '@romslig/shared'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { activeScenario, resetHistory, useStore } from '../store.ts'
+import { activeScenario, previewType, resetHistory, useStore } from '../store.ts'
 import { RecognizePanel } from './RecognizePanel.tsx'
 
 const ai = vi.hoisted(() => ({
@@ -442,6 +442,183 @@ describe('RecognizePanel', () => {
     const sofa = scenario().furniture.find((f) => f.label === 'L-sofa')!
     expect(sofa.catalogId).toBe(own[0]!.id)
     expect(scenario().furniture.find((f) => f.label === 'Lenestol')!.catalogId).toBe('lenestol')
+  })
+
+  describe('preview in the plan', () => {
+    const three: RecognizeResult = {
+      roomId: 'r',
+      items: [
+        item({ catalogId: 'plante', name: 'Plante', side: 'left', size: { w: 0.4, d: 0.4, h: 1.2 }, photo: 2 }),
+        item({}),
+        item({ catalogId: 'lenestol', name: 'Lenestol', size: { w: 1, d: 1, h: 1 }, side: 'free', confidence: 'low' }),
+      ],
+      notes: '',
+    }
+    const preview = () => state().furniturePreview
+    const labels = () => preview()!.items.map((f) => f.label)
+
+    async function recognized() {
+      ai.recognizeFurniture.mockResolvedValue({ ...three, roomId: room.id })
+      const view = render(<RecognizePanel room={room} onClose={onClose} />)
+      await choosePhotos([photo('a.jpg'), photo('b.jpg')])
+      fireEvent.click(screen.getByRole('button', { name: '✨ Gjenkjenn møbler' }))
+      await screen.findAllByRole('checkbox')
+      return view
+    }
+
+    it('shows the chosen items where they will be placed, and follows the checkboxes', async () => {
+      expect(preview()).toBeNull()
+      await recognized()
+
+      // Placed big ones first; the unsure chair is not chosen
+      expect(labels()).toEqual(['Grå sofa', 'Plante'])
+      expect(preview()).toMatchObject({ roomId: room.id, focusId: null, frame: false })
+      expect(preview()!.items.every((f) => f.size && f.roomId === room.id)).toBe(true)
+      // Nothing is in the plan yet
+      expect(scenario().furniture).toHaveLength(0)
+
+      fireEvent.click(screen.getByRole('checkbox', { name: /Lenestol/ }))
+      expect(labels()).toEqual(['Grå sofa', 'Lenestol', 'Plante'])
+      fireEvent.click(screen.getByRole('checkbox', { name: /Grå sofa/ }))
+      expect(labels()).toEqual(['Lenestol', 'Plante'])
+    })
+
+    it('makes the piece of the row under the pointer stand out', async () => {
+      await recognized()
+      const row = screen.getByRole('checkbox', { name: /Grå sofa/ }).closest('li')!
+
+      fireEvent.pointerEnter(row)
+      expect(preview()!.focusId).toBe(preview()!.items.find((f) => f.label === 'Grå sofa')!.id)
+      expect(row).toHaveClass('previewed')
+      fireEvent.pointerLeave(row)
+      expect(preview()!.focusId).toBeNull()
+    })
+
+    it('adds the furniture exactly where the preview showed it', async () => {
+      await recognized()
+      const shown = preview()!.items.map((f) => [f.label, f.x, f.y, f.rotation])
+
+      fireEvent.click(screen.getByRole('button', { name: 'Legg inn 2 møbler' }))
+
+      expect(scenario().furniture.map((f) => [f.label, f.x, f.y, f.rotation])).toEqual(shown)
+      expect(scenario().furniture.every((f) => f.id.startsWith('f_'))).toBe(true)
+    })
+
+    it('is gone when the panel goes back to the photos, or leaves the screen', async () => {
+      const view = await recognized()
+      fireEvent.click(screen.getByRole('button', { name: 'Prøv igjen' }))
+      expect(preview()).toBeNull()
+
+      fireEvent.click(screen.getByRole('button', { name: '✨ Gjenkjenn møbler' }))
+      await screen.findAllByRole('checkbox')
+      expect(preview()).not.toBeNull()
+      view.unmount()
+      expect(preview()).toBeNull()
+    })
+
+    it('goes through the items one at a time, biggest first, taking or skipping each', async () => {
+      state().setView('compare')
+      await recognized()
+      fireEvent.click(screen.getByRole('button', { name: 'Gå gjennom ett og ett' }))
+
+      // The comparison does not show the pieces; the plan does, with the room in view
+      expect(state().view).toBe('2d')
+      expect(screen.getByRole('status')).toHaveTextContent('Møbel 1 av 3')
+      expect(screen.getByText('Grå sofa')).toBeInTheDocument()
+      expect(screen.getByRole('img', { name: 'Bilde 1' })).toBeInTheDocument()
+      expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+      expect(preview()).toMatchObject({ frame: true })
+      expect(preview()!.items.find((f) => f.id === preview()!.focusId)!.label).toBe('Grå sofa')
+      expect(screen.getByRole('button', { name: '← Forrige' })).toBeDisabled()
+
+      // The sofa is left out: it is no longer shown, and the unsure chair is, while it is looked at
+      fireEvent.click(screen.getByRole('button', { name: 'Hopp over' }))
+      expect(screen.getByRole('status')).toHaveTextContent('Møbel 2 av 3')
+      expect(screen.getByText('usikker')).toBeInTheDocument()
+      expect(labels()).toEqual(['Lenestol', 'Plante'])
+      expect(preview()!.items.find((f) => f.id === preview()!.focusId)!.label).toBe('Lenestol')
+
+      // Back and forth keeps the choices
+      fireEvent.click(screen.getByRole('button', { name: '← Forrige' }))
+      expect(screen.getByRole('status')).toHaveTextContent('Møbel 1 av 3')
+      expect(labels()).toEqual(['Grå sofa', 'Plante'])
+      fireEvent.click(screen.getByRole('button', { name: 'Hopp over' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Ta med' }))
+
+      // The plant was seen in the second photo
+      expect(screen.getByRole('status')).toHaveTextContent('Møbel 3 av 3')
+      expect(screen.getByRole('img', { name: 'Bilde 2' })).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Ta med' }))
+
+      // After the last one: the list again, with what was decided
+      const [plant, sofa, chair] = screen.getAllByRole('checkbox')
+      expect(plant).toBeChecked()
+      expect(sofa).not.toBeChecked()
+      expect(chair).toBeChecked()
+      expect(preview()).toMatchObject({ frame: false, focusId: null })
+      fireEvent.click(screen.getByRole('button', { name: 'Legg inn 2 møbler' }))
+      expect(
+        scenario()
+          .furniture.map((f) => f.label)
+          .sort(),
+      ).toEqual(['Lenestol', 'Plante'])
+    })
+
+    it('stays in 3D, which shows the pieces too', async () => {
+      state().setView('3d')
+      await recognized()
+      fireEvent.click(screen.getByRole('button', { name: 'Gå gjennom ett og ett' }))
+      expect(state().view).toBe('3d')
+    })
+
+    it('leaves the choices as they were on Til listen, and says when a piece has no free spot', async () => {
+      // A wardrobe wider than the room is long sticks into a wall wherever it stands
+      state().addWall({ x: 0, y: 0 }, { x: 5, y: 0 })
+      state().addWall({ x: 5, y: 0 }, { x: 5, y: 4 })
+      state().addWall({ x: 5, y: 4 }, { x: 0, y: 4 })
+      state().addWall({ x: 0, y: 4 }, { x: 0, y: 0 })
+      ai.recognizeFurniture.mockResolvedValue({
+        roomId: room.id,
+        items: [item({ catalogId: 'garderobe-200', name: 'Skapvegg', size: { w: 9, d: 0.6, h: 2.2 } })],
+        notes: '',
+      })
+      render(<RecognizePanel room={room} onClose={onClose} />)
+      await choosePhotos([photo('a.jpg')])
+      fireEvent.click(screen.getByRole('button', { name: '✨ Gjenkjenn møbler' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Gå gjennom ett og ett' }))
+
+      expect(screen.getByText(/Fant ingen ledig plass/)).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Til listen' }))
+
+      expect(screen.getByRole('checkbox', { name: /Skapvegg/ })).toBeChecked()
+      expect(preview()).toMatchObject({ frame: false })
+    })
+
+    it('lets an item without a catalog match be its own type while it is looked at', async () => {
+      ai.recognizeFurniture.mockResolvedValue({
+        roomId: room.id,
+        items: [item({ name: 'L-sofa', match: 'none', proposal, size: { w: 2.6, d: 1.6, h: 0.8 } })],
+        notes: '',
+      })
+      render(<RecognizePanel room={room} onClose={onClose} />)
+      await choosePhotos([photo('a.jpg')])
+      fireEvent.click(screen.getByRole('button', { name: '✨ Gjenkjenn møbler' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Gå gjennom ett og ett' }))
+
+      const own = screen.getByRole('checkbox', { name: 'Legg inn som eget møbel «Hjørnesofa»' })
+      expect(own).toBeChecked()
+      // Previewed as its own type, which is not the project's until it is added
+      expect(preview()!.items[0]!.catalogId).toMatch(/^custom_/)
+      expect(state().project!.customFurniture).toHaveLength(0)
+      // The preview brings the type along, so it is drawn as a sofa and not as an unknown box
+      expect(previewType(preview()!, preview()!.items[0]!.catalogId)).toMatchObject({
+        name: 'Hjørnesofa',
+        shape: 'sofa',
+      })
+      fireEvent.click(own)
+      expect(preview()!.items[0]!.catalogId).toBe('sofa-3')
+      expect(preview()!.types).toEqual([])
+    })
   })
 
   it('goes back to the photos on Prøv igjen', async () => {

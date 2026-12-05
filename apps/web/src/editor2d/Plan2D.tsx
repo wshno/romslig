@@ -29,6 +29,8 @@ import { boxFrom, itemsInBox } from './marquee.ts'
 import { CalibrateDialog } from './CalibrateDialog.tsx'
 import { DrawBar } from './DrawBar.tsx'
 import { Furniture2D } from './Furniture2D.tsx'
+import { FurniturePreview2D } from './FurniturePreview2D.tsx'
+import { viewToShow } from './frame.ts'
 import { Installations2D } from './Installations2D.tsx'
 import { FURNITURE_DND_TYPE } from '../dnd.ts'
 import { fmtM } from '../theme.ts'
@@ -150,6 +152,32 @@ export function Plan2D({ scenarioId, readOnly = false, compareWith = null, share
     return { scale, x: (size.width - imgW * scale) / 2, y: (size.height - imgH * scale) / 2 }
   }, [size, imgW, imgH])
   const view = manualView ?? fitView
+
+  // While furniture is previewed one piece at a time, the plan shows its room, clear of the phone's
+  // sheet; the view from before comes back afterwards. Followed as the sheet moves and the view is
+  // resized, but not when the user pans or zooms: the plan is theirs to move in between.
+  const framedRoomId = useStore((s) => (!readOnly && s.furniturePreview?.frame ? s.furniturePreview.roomId : null))
+  const framedRoom = framedRoomId ? scenario.rooms.find((r) => r.id === framedRoomId) : undefined
+  const framedPolygon = framedRoom?.polygon
+  const viewRef = useRef({ manualView, setManualView })
+  useEffect(() => {
+    viewRef.current = { manualView, setManualView }
+  }, [manualView, setManualView])
+  const beforeFrameRef = useRef<{ view: PlanView | null } | null>(null)
+  const freeHeight = size.height - sheetCover
+  useEffect(() => {
+    const { manualView: current, setManualView: setView } = viewRef.current
+    if (!framedPolygon) {
+      if (beforeFrameRef.current) setView(beforeFrameRef.current.view)
+      beforeFrameRef.current = null
+      return
+    }
+    // Too little of the plan shows (the sheet is on its way down from full height): wait
+    const framed = size.width < 50 || freeHeight < 100 ? null : viewToShow(framedPolygon, size.width, freeHeight)
+    if (!framed) return
+    beforeFrameRef.current ??= { view: current }
+    setView(framed)
+  }, [framedPolygon, size.width, freeHeight])
 
   const scale = view?.scale ?? 40
   const px = (n: number) => n / scale // screen pixels → meters
@@ -450,6 +478,7 @@ export function Plan2D({ scenarioId, readOnly = false, compareWith = null, share
               />
             )}
             {suggestion && <SuggestionOverlay scale={scale} />}
+            {!readOnly && <FurniturePreview2D scale={scale} />}
             {draggedOpeningWall && draggedOpeningGap && (
               <Label
                 at={lerp(draggedOpeningWall[draggedOpeningGap.end], draggedOpeningGap.edge, 0.5)}
