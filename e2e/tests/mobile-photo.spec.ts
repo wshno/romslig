@@ -275,7 +275,7 @@ test.describe('@mobile photo of a room', () => {
 
       // One piece at a time: the sheet goes to half, so the plan above shows where each one goes
       await page.getByRole('button', { name: 'Gå gjennom ett og ett' }).tap()
-      await expect(sheet(page)).toHaveClass(/half/)
+      await expect(sheet(page)).toHaveClass(/\bhalf\b/)
       const step = page.locator('.review').getByRole('status')
       await expect(step).toContainText('Møbel 1 av 2')
       await expect(page.locator('.review-card')).toContainText('Grå sofa')
@@ -287,7 +287,7 @@ test.describe('@mobile photo of a room', () => {
       await expect(page.locator('.review-card')).toContainText('Plante')
       await page.getByRole('button', { name: 'Hopp over' }).tap()
       // After the last one the list is back at full height, with the choices made on the way
-      await expect(sheet(page)).toHaveClass(/full/)
+      await expect(sheet(page)).toHaveClass(/\bfull\b/)
       await expect(page.getByRole('checkbox', { name: /Grå sofa/ })).toBeChecked()
       await expect(page.getByRole('checkbox', { name: /Plante/ })).not.toBeChecked()
       await page.getByRole('checkbox', { name: /Plante/ }).check()
