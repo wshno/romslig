@@ -1,13 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  findFreeSpot,
   getCatalogItem,
   newId,
-  polygonCentroid,
-  type FurnitureItem,
   type RecognizeResult,
   type RecognizedItem,
-  type CustomFurniture,
   catalogIssueUrl,
   proposalToCustomFurniture,
   type Room,
@@ -15,9 +11,12 @@ import {
 import { recognizeFurniture } from '@romslig/ai'
 import { prepareImage } from '../api.ts'
 import { withAi } from '../ai/client.ts'
+import { useIsNarrow } from '../device.ts'
 import { DirectionPicker } from './DirectionPicker.tsx'
 import { activeScenario, useStore } from '../store.ts'
+import { showPhotoFlowPlan } from '../photoFlow.ts'
 import { clearSession, readSession, writeSession, type PreparedPhoto } from './recognizeSession.ts'
+import { placementOrder, planPlacement, previewId, type PlacePick } from './recognizePlacement.ts'
 
 const CONFIDENCE = { high: 'sikker', medium: 'ganske sikker', low: 'usikker' } as const
 const SIDES = {
@@ -28,35 +27,6 @@ const SIDES = {
   free: 'frittstående',
 } as const
 const cm = (m: number) => Math.round(m * 100)
-
-/** Places recognised items in the room: each against its wall (or in the open floor), clear of conflicts where possible. */
-function placeRecognized(items: RecognizedItem[], room: Room): FurnitureItem[] {
-  let scenario = activeScenario(useStore.getState().project!)
-  const placed: FurnitureItem[] = []
-  // Big items first: they are the hardest to fit
-  const ordered = [...items].sort((a, b) => b.size.w * b.size.d - a.size.w * a.size.d)
-  for (const it of ordered) {
-    const cat = getCatalogItem(it.catalogId)
-    const differs = Math.abs(cat.w - it.size.w) + Math.abs(cat.d - it.size.d) + Math.abs(cat.h - it.size.h) > 0.03
-    const size = differs ? it.size : null
-    const spot = findFreeSpot(scenario, it.catalogId, room, {
-      size,
-      preferSide: it.side === 'free' ? undefined : it.side,
-      freeStanding: it.side === 'free' ? true : undefined,
-    }) ?? { ...polygonCentroid(room.polygon), rotation: 0 }
-    const item: FurnitureItem = {
-      id: newId('f_'),
-      catalogId: it.catalogId,
-      ...spot,
-      roomId: room.id,
-      size,
-      label: it.name,
-    }
-    placed.push(item)
-    scenario = { ...scenario, furniture: [...scenario.furniture, item] }
-  }
-  return placed
-}
 
 /** At most this many photos per recognition (the API takes 1–4). */
 const MAX_PHOTOS = 4
@@ -91,6 +61,12 @@ export function RecognizePanel({ room, onClose }: { room: Room; onClose(how: 'ca
   const [chosen, setChosen] = useState<Set<number>>(() => new Set())
   /** Items to add as the project's own furniture type instead of the nearest catalog item. */
   const [asCustom, setAsCustom] = useState<Set<number>>(() => new Set())
+  /** Going through the items one at a time: how far along the placement order; null in the list. */
+  const [review, setReview] = useState<number | null>(null)
+  /** The list row under the pointer, whose piece stands out in the plan. */
+  const [hovered, setHovered] = useState<number | null>(null)
+  const reviewRef = useRef<HTMLDivElement>(null)
+  const narrow = useIsNarrow()
   const cameraRef = useRef<HTMLInputElement>(null)
   const galleryRef = useRef<HTMLInputElement>(null)
   const newestRef = useRef<HTMLLIElement>(null)
@@ -106,6 +82,82 @@ export function RecognizePanel({ room, onClose }: { room: Room; onClose(how: 'ca
     if (photos.length > shownRef.current) newestRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
     shownRef.current = photos.length
   }, [photos.length])
+
+  /** The own furniture type each item with a proposal becomes if added as one (made once: stable ids). */
+  const customTypes = useMemo(
+    () =>
+      (result?.items ?? []).map((it) =>
+        it.proposal ? { ...proposalToCustomFurniture(it.proposal), ...it.size } : null,
+      ),
+    [result],
+  )
+  /** The items in the order they are placed, which is also the order they are gone through. */
+  const order = useMemo(() => placementOrder(result?.items ?? []), [result])
+  const current = review === null ? null : (order[review] ?? null)
+
+  /** The chosen items, and `also` (the one being looked at) whether chosen or not. */
+  const picks = useMemo(
+    () =>
+      (also: number | null): PlacePick[] =>
+        (result?.items ?? []).flatMap((item, index) =>
+          chosen.has(index) || index === also
+            ? [{ index, item, custom: asCustom.has(index) ? (customTypes[index] ?? null) : null }]
+            : [],
+        ),
+    [result, chosen, asCustom, customTypes],
+  )
+  /** Where the chosen items (and the one being looked at) go: what the plan shows before they are added. */
+  const planned = useMemo(
+    () => (result ? planPlacement(scenario, room, picks(current), project.customFurniture) : []),
+    [result, scenario, room, picks, current, project.customFurniture],
+  )
+
+  const focus = current ?? hovered
+  const reviewing = review !== null
+  useEffect(() => {
+    useStore.getState().setFurniturePreview(
+      result
+        ? {
+            roomId: room.id,
+            items: planned.map((p) => ({ ...p.furniture, size: p.size })),
+            types: picks(current).flatMap((p) => (p.custom ? [p.custom] : [])),
+            focusId: focus === null ? null : previewId(focus),
+            frame: reviewing,
+          }
+        : null,
+    )
+  }, [result, planned, picks, current, focus, reviewing, room.id])
+  // The preview goes with the panel, however it leaves the screen
+  useEffect(() => () => useStore.getState().setFurniturePreview(null), [])
+
+  // In the phone's half-open sheet, keep the item being looked at in view
+  useEffect(() => {
+    if (review !== null) reviewRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [review])
+
+  const startReview = () => {
+    const store = useStore.getState()
+    // The pieces show in the plan and in 3D, not in the comparison. On a phone the plan is moved clear
+    // of the half-open sheet, which the 3D view is not
+    if (store.view === 'compare' || (narrow && store.view === '3d')) store.setView('2d')
+    setHovered(null)
+    setReview(0)
+    showPhotoFlowPlan(true)
+  }
+  const endReview = () => {
+    setReview(null)
+    showPhotoFlowPlan(false)
+  }
+  /** Takes the item being looked at, or leaves it out, and goes on to the next (after the last: the list). */
+  const decide = (take: boolean) => {
+    if (review === null || current === null) return
+    const next = new Set(chosen)
+    if (take) next.add(current)
+    else next.delete(current)
+    setChosen(next)
+    if (review + 1 < order.length) setReview(review + 1)
+    else endReview()
+  }
 
   const full = photos.length + preparing >= MAX_PHOTOS
 
@@ -148,6 +200,8 @@ export function RecognizePanel({ room, onClose }: { room: Room; onClose(how: 'ca
       setResult(r)
       setChosen(new Set(r.items.map((_, i) => i).filter((i) => r.items[i]!.confidence !== 'low')))
       setAsCustom(new Set(r.items.map((_, i) => i).filter((i) => r.items[i]!.proposal)))
+      setReview(null)
+      setHovered(null)
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -158,19 +212,14 @@ export function RecognizePanel({ room, onClose }: { room: Room; onClose(how: 'ca
 
   const accept = () => {
     if (!result) return
-    // Furniture the catalog has nothing similar for becomes the project's own type, with the size
-    // seen in the photos; it is registered before placing so the checks know its size.
-    const custom: CustomFurniture[] = []
-    const selected = result.items.flatMap((it, i) => {
-      if (!chosen.has(i)) return []
-      if (!asCustom.has(i) || !it.proposal) return [it]
-      const own = { ...proposalToCustomFurniture(it.proposal), ...it.size }
-      custom.push(own)
-      return [{ ...it, catalogId: own.id }]
-    })
     const store = useStore.getState()
+    const taken = picks(null)
+    // The same placement as the preview showed. Furniture the catalog has nothing similar for
+    // becomes the project's own type, with the size seen in the photos.
+    const plan = planPlacement(activeScenario(store.project!), room, taken, store.project!.customFurniture)
+    const custom = taken.flatMap((p) => (p.custom ? [p.custom] : []))
     if (custom.length) store.addCustomFurniture(custom)
-    const placed = placeRecognized(selected, room)
+    const placed = plan.map((p) => ({ ...p.furniture, id: newId('f_') }))
     store.addFurnitureItems(placed)
     // Show the new furniture in the plan, selected, so it can be moved into place straight away
     if (store.view === '3d' || store.view === 'compare') store.setView('2d')
@@ -181,6 +230,17 @@ export function RecognizePanel({ room, onClose }: { room: Room; onClose(how: 'ca
     // Last, so whatever follows the selection (the phone's sheet) hears that the panel is done after it
     close('placed')
   }
+
+  /** Whether the item is added as the project's own type (it has a proposal) or as the nearest catalog item. */
+  const toggleCustom = (i: number, on: boolean) => {
+    const next = new Set(asCustom)
+    if (on) next.add(i)
+    else next.delete(i)
+    setAsCustom(next)
+  }
+  const reviewed = result && current !== null ? result.items[current] : undefined
+  const reviewedPlan = planned.find((p) => p.index === current)
+  const reviewedPhoto = reviewed ? photos[reviewed.photo - 1] : undefined
 
   return (
     <section className="recognize">
@@ -281,14 +341,71 @@ export function RecognizePanel({ room, onClose }: { room: Room; onClose(how: 'ca
         </>
       )}
       {error && <p className="error">{error}</p>}
-      {result && (
+      {result && reviewed && review !== null && current !== null && (
+        <div className="review" ref={reviewRef}>
+          <p className="muted" role="status">
+            Møbel {review + 1} av {order.length}. Det sterkeste oransje feltet viser hvor det legges.
+          </p>
+          <div className="review-card">
+            {reviewedPhoto && (
+              <img
+                src={`data:${reviewedPhoto.mediaType};base64,${reviewedPhoto.data}`}
+                alt={`Bilde ${reviewed.photo}`}
+              />
+            )}
+            <div>
+              <b>{reviewed.name}</b>{' '}
+              <span className={`confidence ${reviewed.confidence}`}>{CONFIDENCE[reviewed.confidence]}</span>
+              <br />
+              <span className="muted">
+                {getCatalogItem(reviewed.catalogId).name} · {cm(reviewed.size.w)}×{cm(reviewed.size.d)}×
+                {cm(reviewed.size.h)} cm
+              </span>
+              <br />
+              <span className="muted">
+                {SIDES[reviewed.side]} · {reviewed.positionHint} · bilde {reviewed.photo}
+              </span>
+            </div>
+          </div>
+          {reviewedPlan && !reviewedPlan.fits && (
+            <p className="note">Fant ingen ledig plass til det. Det legges midt i rommet, og må flyttes etterpå.</p>
+          )}
+          {reviewed.proposal && (
+            <ProposalRow
+              item={reviewed}
+              useCustom={asCustom.has(current)}
+              onToggle={(on) => toggleCustom(current, on)}
+            />
+          )}
+          <div className="recognize-actions">
+            <div className="row">
+              <button className="primary" onClick={() => decide(true)}>
+                Ta med
+              </button>
+              <button onClick={() => decide(false)}>Hopp over</button>
+            </div>
+            <div className="row">
+              <button disabled={review === 0} onClick={() => setReview(review - 1)}>
+                ← Forrige
+              </button>
+              <button onClick={endReview}>Til listen</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {result && !reviewing && (
         <>
           {result.items.length === 0 ? (
             <p className="muted">Fant ingen møbler.</p>
           ) : (
             <ul className="recognized">
               {result.items.map((it, i) => (
-                <li key={`${it.catalogId}:${it.name}:${it.photo}:${cm(it.size.w)}`}>
+                <li
+                  key={`${it.catalogId}:${it.name}:${it.photo}:${cm(it.size.w)}`}
+                  className={hovered === i ? 'previewed' : undefined}
+                  onPointerEnter={() => setHovered(i)}
+                  onPointerLeave={() => setHovered((h) => (h === i ? null : h))}
+                >
                   <label>
                     <input
                       type="checkbox"
@@ -313,16 +430,7 @@ export function RecognizePanel({ room, onClose }: { room: Room; onClose(how: 'ca
                     </span>
                   </label>
                   {it.proposal && (
-                    <ProposalRow
-                      item={it}
-                      useCustom={asCustom.has(i)}
-                      onToggle={(on) => {
-                        const next = new Set(asCustom)
-                        if (on) next.add(i)
-                        else next.delete(i)
-                        setAsCustom(next)
-                      }}
-                    />
+                    <ProposalRow item={it} useCustom={asCustom.has(i)} onToggle={(on) => toggleCustom(i, on)} />
                   )}
                 </li>
               ))}
@@ -333,9 +441,13 @@ export function RecognizePanel({ room, onClose }: { room: Room; onClose(how: 'ca
             <button className="primary" disabled={!chosen.size} onClick={accept}>
               Legg inn {chosen.size} møbler
             </button>
+            {result.items.length > 0 && <button onClick={startReview}>Gå gjennom ett og ett</button>}
             <button onClick={() => setResult(null)}>Prøv igjen</button>
           </div>
-          <p className="muted">Møblene plasseres mot riktig vegg der det er plass. Juster dem etterpå ved å dra.</p>
+          <p className="muted">
+            De valgte møblene vises med oransje i plantegningen og i 3D, mot riktig vegg der det er plass. Juster dem
+            etterpå ved å dra. Usikker på noen av dem? Gå gjennom dem ett og ett og se hvor hvert av dem havner.
+          </p>
         </>
       )}
     </section>

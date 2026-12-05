@@ -45,12 +45,14 @@ export function snapAfter(current: SheetSnap, prev: SheetWatch, next: SheetWatch
  * opened.
  *
  * - it opens: full height, so the photos, the direction pickers and the buttons get the screen;
+ * - it goes through the furniture one piece at a time: half, so the plan above shows where each goes;
  * - the user closes it (Lukk, Avbryt): back to where it was before, as if it had not been opened;
  * - the furniture is added: down, so the plan shows the new pieces, selected and ready to move;
  * - it leaves the screen some other way (a tab or a selection replaced it): it stays.
  */
 export function snapForPhotoFlow(event: PhotoFlowEvent, current: SheetSnap, before: SheetSnap): SheetSnap {
   if (event === 'open') return 'full'
+  if (event === 'preview') return 'half'
   if (event === 'cancel') return before
   if (event === 'placed') return 'closed'
   return current

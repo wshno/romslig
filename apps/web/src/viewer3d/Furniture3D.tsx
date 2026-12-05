@@ -1,8 +1,8 @@
-import { useRef } from 'react'
+import { createContext, use, useRef } from 'react'
 import * as THREE from 'three'
 import type { ThreeEvent } from '@react-three/fiber'
 import { getCatalogItem, itemSize, type CatalogItem, type FurnitureItem, type Size } from '@romslig/shared'
-import { beginGesture, endGesture, useStore } from '../store.ts'
+import { beginGesture, endGesture, previewType, useStore } from '../store.ts'
 import { isAdditive } from '../editor2d/modifiers.ts'
 
 const FLOOR = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
@@ -75,7 +75,55 @@ export function Furniture3D({ item, hasIssues, selected }: Props) {
   )
 }
 
+/**
+ * Furniture that is not in the plan yet: where photo recognition would place what it found, as
+ * see-through orange pieces (as in 2D, see FurniturePreview2D). The piece being looked at is the
+ * most solid one. They have no handlers, so clicks go through them to what is really there.
+ */
+export function FurniturePreview3D() {
+  const preview = useStore((s) => s.furniturePreview)
+  if (!preview) return null
+  return (
+    <>
+      {preview.items.map((item) => {
+        const cat = previewType(preview, item.catalogId)
+        const opacity = (() => {
+          if (preview.focusId === null) return 0.5
+          return item.id === preview.focusId ? 0.8 : 0.25
+        })()
+        return (
+          <group
+            key={item.id}
+            position={[item.x, cat.elevation ?? 0, item.y]}
+            rotation-y={(-item.rotation * Math.PI) / 180}
+          >
+            <GhostContext value={opacity}>
+              <Shape cat={cat} size={itemSize(item, cat)} tint={null} />
+            </GhostContext>
+          </group>
+        )
+      })}
+    </>
+  )
+}
+
+/** Set (to an opacity) around a previewed piece: every part of it is then drawn orange and see-through. */
+const GhostContext = createContext<number | null>(null)
+
 function Mat({ color, tint, opacity }: { color: string; tint: string | null; opacity?: number }) {
+  const ghost = use(GhostContext)
+  if (ghost !== null)
+    return (
+      <meshStandardMaterial
+        color="#fb923c"
+        emissive="#ea580c"
+        emissiveIntensity={0.35}
+        transparent
+        opacity={ghost}
+        depthWrite={false}
+        roughness={0.8}
+      />
+    )
   return (
     <meshStandardMaterial
       color={color}
@@ -110,9 +158,10 @@ function B({
   tint: string | null
   opacity?: number
 }) {
+  const ghost = use(GhostContext) !== null
   if (w <= 0 || h <= 0 || d <= 0) return null
   return (
-    <mesh position={[x + w / 2, y + h / 2, z + d / 2]} castShadow receiveShadow>
+    <mesh position={[x + w / 2, y + h / 2, z + d / 2]} castShadow={!ghost} receiveShadow={!ghost}>
       <boxGeometry args={[w, h, d]} />
       <Mat color={color} tint={tint} opacity={opacity} />
     </mesh>

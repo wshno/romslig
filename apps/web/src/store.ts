@@ -19,6 +19,7 @@ import {
   roomAt,
   snapToWall,
   tidyReferences,
+  type CatalogItem,
   type ChatMessage,
   type DigitizeSuggestion,
   type FurnitureItem,
@@ -77,6 +78,26 @@ export interface Modifiers {
 }
 export const NO_MODIFIERS: Modifiers = Object.freeze({ additive: false, freeAngle: false, noGrid: false })
 
+/**
+ * Furniture shown in the plan before it is added: where photo recognition would place what it
+ * found. Not part of the project or the undo history.
+ */
+export interface FurniturePreview {
+  roomId: string
+  /** The pieces, each with its size set. */
+  items: FurnitureItem[]
+  /** Furniture types among the pieces that are not the project's yet (they become so when added). */
+  types: readonly CatalogItem[]
+  /** The piece being looked at, drawn stronger than the rest; null when none is. */
+  focusId: string | null
+  /** The plan moves to show the room (clear of the phone's sheet) for as long as this is set. */
+  frame: boolean
+}
+
+/** The furniture type of a previewed piece: one the preview brings itself, or one from the catalog. */
+export const previewType = (preview: FurniturePreview, catalogId: string): CatalogItem =>
+  preview.types.find((t) => t.id === catalogId) ?? getCatalogItem(catalogId)
+
 interface State {
   project: Project | null
   tool: Tool
@@ -90,6 +111,7 @@ interface State {
   /** What is selected, in the order it was selected; empty when nothing is. Not part of the undo history. */
   selection: Selection
   suggestion: DigitizeSuggestion | null
+  furniturePreview: FurniturePreview | null
   inspectorTab: InspectorTab
   /** True while a furniture item is dragged in 3D (orbit controls pause). */
   dragging3d: boolean
@@ -209,6 +231,7 @@ interface State {
   }): void
   deleteNote(scenarioId: string, noteId: string): void
   setSuggestion(s: DigitizeSuggestion | null): void
+  setFurniturePreview(preview: FurniturePreview | null): void
   acceptSuggestion(): void
 
   setActiveScenario(id: string): void
@@ -239,6 +262,7 @@ export const useStore = create<State>()(
       viewBeforeFocus: null,
       selection: NO_SELECTION,
       suggestion: null,
+      furniturePreview: null,
       dragging3d: false,
       drawing: false,
       modifiers: NO_MODIFIERS,
@@ -254,6 +278,7 @@ export const useStore = create<State>()(
           project: p,
           selection: NO_SELECTION,
           suggestion: null,
+          furniturePreview: null,
           tool: 'select',
           focus: false,
           viewBeforeFocus: null,
@@ -565,6 +590,7 @@ export const useStore = create<State>()(
           ),
         })),
       setSuggestion: (suggestion) => set({ suggestion }),
+      setFurniturePreview: (furniturePreview) => set({ furniturePreview }),
       /**
        * Takes the suggested walls, openings and rooms into the active variant. The suggestion comes
        * with its own image scale, so everything else that was placed over the image (furniture,
