@@ -14,7 +14,7 @@
     "@react-three/fiber": "^9.8.2",
     "@romslig/ai": "*",
     "@romslig/shared": "*",
-    "konva": "^10.10.0",
+    "konva": "^10.11.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-konva": "^19.3.2",
