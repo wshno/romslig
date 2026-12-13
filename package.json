@@ -23,7 +23,7 @@
     "@wshno/eslint-config": "0.3.0",
     "@wshno/prettier-config": "0.1.1",
     "@wshno/tsconfig": "0.1.1",
-    "concurrently": "^10.0.7",
+    "concurrently": "^10.1.0",
     "eslint": "10.16.0",
     "prettier": "3.10.1",
     "typescript": "6.0.3",
