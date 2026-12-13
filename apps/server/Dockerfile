@@ -19,7 +19,7 @@ RUN npm run build -w apps/server && mkdir -p /out/data/projects
 
 # Pinned to the digest so Dependabot (docker, weekly) opens a PR when Google rebuilds the image with
 # Debian security fixes. The nonroot variant runs as uid 65532 by itself.
-FROM gcr.io/distroless/nodejs26-debian13:nonroot@sha256:856db4bb580bcae43603aeba041fb63ed778add6d65a48a09dcdf6005a271b2c
+FROM gcr.io/distroless/nodejs26-debian13:nonroot@sha256:98f3e55809fbef854a14bbcfc7a83e70906ff818643b60ff1c997a1c9ff49ac9
 WORKDIR /app
 COPY --from=build /app/apps/server/dist/ /app/
 # Writable data directory for the file store (local runs without PostgreSQL).
