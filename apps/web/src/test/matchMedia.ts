@@ -2,9 +2,9 @@ import { act } from '@testing-library/react'
 import { vi } from 'vitest'
 
 /**
- * jsdom has no matchMedia. This stands in for it: each query matches when `matches(query)` says so,
- * and `set` changes the answers and tells the listeners, like a window being resized. Undo with
- * `vi.unstubAllGlobals()`.
+ * The tests run without matchMedia (setup.ts removes jsdom's). This stands in for it: each query
+ * matches when `matches(query)` says so, and `set` changes the answers and tells the listeners, like
+ * a window being resized. Undo with `vi.unstubAllGlobals()`.
  */
 export function stubMatchMedia(initial: Record<string, boolean> = {}) {
   const answers = new Map(Object.entries(initial))
