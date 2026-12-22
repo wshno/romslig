@@ -19,7 +19,7 @@
   "dependencies": {
     "@hono/node-server": "^2.1.6",
     "@romslig/shared": "*",
-    "hono": "^4.13.17",
+    "hono": "^5.0.3",
     "pg": "8.23.1"
   }
 }
