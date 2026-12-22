@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
+import { routePath } from 'hono/route'
 import {
   EXPORT_FORMAT,
   EXPORT_VERSION,
@@ -19,7 +20,7 @@ import type { ProjectStore } from './storage/index.ts'
 import { aiConfigFromEnv, aiModeFor, type AiConfig } from './ai/config.ts'
 import { aiProxy } from './ai/proxy.ts'
 
-type Env = { Variables: { user: User; requestId: string } }
+type Env = { Variables: { user: User; requestId: string; failedRoute?: string } }
 
 export interface BuildInfo {
   version: string | null
@@ -87,6 +88,8 @@ export function createApp(store: ProjectStore, authOpts: AuthOptions, opts: AppO
   // An error we did not foresee. What it says may name tables, files or hosts, so it goes to the
   // log, and the client gets the id to find it by.
   app.onError((err, c) => {
+    // Here the route is still that of the handler that threw, for the request log
+    c.set('failedRoute', routePath(c))
     if (err instanceof HttpError) return c.json({ error: err.message }, err.status)
     const id = c.get('requestId')
     log({ level: 'error', msg: 'error', id, error: err.name, detail: err.message, stack: err.stack ?? null })
