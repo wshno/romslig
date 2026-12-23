@@ -11,3 +11,9 @@ afterEach(() => {
 // Without it the app keeps the desktop layout (see device.ts); a test that wants another one uses
 // stubMatchMedia.
 Reflect.deleteProperty(globalThis, 'matchMedia')
+
+// jsdom has pointer capture since 31.1 too, but it throws for a pointer it does not know, and those of
+// fireEvent are made up. Without it the components skip the capture.
+if (typeof Element !== 'undefined')
+  for (const name of ['setPointerCapture', 'releasePointerCapture', 'hasPointerCapture'])
+    Reflect.deleteProperty(Element.prototype, name)
