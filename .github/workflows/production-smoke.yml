@@ -64,7 +64,7 @@ jobs:
       packages: read
       actions: read
       pull-requests: write
-    uses: hwinther/reusable-workflows/.github/workflows/playwright-e2e.yml@b20bce796228e47553df24b095b149fd8d53e7b9 # v2.55.0
+    uses: hwinther/reusable-workflows/.github/workflows/playwright-e2e.yml@a7852dbd317783ddc1aa1e2e9badfecb0111fecc # v2.55.1
     with:
       base_url: ${{ needs.resolve.outputs.base_url }}
       wait_url: ${{ needs.resolve.outputs.base_url }}/api/health
